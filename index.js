@@ -1,0 +1,145 @@
+// ./lib/config.js:
+
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+
+// ---------- constants ----------
+
+// Centralized list of required config keys
+const REQUIRED_KEYS = [
+  "DB_HOST",
+  "DB_PORT",
+  "DB_USERNAME",
+  "DB_PASSWORD",
+  "SESSION_SECRET",
+];
+
+// Ensure global config object exists
+if (!global._config) {
+  global._config = {};
+}
+
+// ---------- helpers ----------
+
+function parseEnvFile(filepath) {
+  if (!fs.existsSync(filepath)) return {};
+
+  const result = {};
+  const content = fs.readFileSync(filepath, "utf-8");
+
+  const lines = content.split("\n");
+
+  for (let line of lines) {
+    line = line.trim();
+
+    // Skip comments and empty lines
+    if (!line || line.startsWith("#")) continue;
+
+    const eqIndex = line.indexOf("=");
+    if (eqIndex === -1) continue;
+
+    const key = line.slice(0, eqIndex).trim().toUpperCase();
+    let value = line.slice(eqIndex + 1).trim();
+
+    // Remove surrounding quotes
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+
+    result[key] = value;
+  }
+
+  return result;
+}
+
+function coerceTypes(obj) {
+  for (const key in obj) {
+    const val = obj[key];
+
+    if (val === "true") obj[key] = true;
+    else if (val === "false") obj[key] = false;
+    else if (!isNaN(val) && val.trim() !== "") {
+      obj[key] = Number(val);
+    }
+  }
+}
+
+function applyProcessEnvOverrides(config) {
+  for (const key in config) {
+    if (process.env[key] !== undefined) {
+      config[key] = process.env[key];
+    }
+  }
+}
+
+function validateRequired(config, requiredKeys) {
+  for (const key of requiredKeys) {
+    // Allow empty string, but not undefined/null
+    if (config[key] === undefined || config[key] === null) {
+      throw new Error(`Missing required config value: ${key}`);
+    }
+  }
+}
+
+function sortObjectKeysInPlace(obj) {
+  const sortedKeys = Object.keys(obj).sort((a, b) => a.localeCompare(b));
+  const temp = {};
+
+  for (const key of sortedKeys) {
+    temp[key] = obj[key];
+  }
+
+  // Clear original object
+  for (const key in obj) {
+    delete obj[key];
+  }
+
+  // Reassign keys in sorted order
+  for (const key in temp) {
+    obj[key] = temp[key];
+  }
+}
+
+// ---------- main loader ----------
+
+function loadConfig() {
+  const env = process.env.NODE_ENV || "development";
+  const basePath = process.cwd();
+
+  const commonPath = path.join(basePath, "_common.env");
+  const envPath = path.join(basePath, `_${env}.env`);
+
+  const commonConfig = parseEnvFile(commonPath);
+  const envConfig = parseEnvFile(envPath);
+
+  // Merge: environment overrides common
+  Object.assign(global._config, commonConfig, envConfig);
+
+  // Apply process.env overrides (only existing keys)
+  applyProcessEnvOverrides(global._config);
+
+  // Type coercion
+  coerceTypes(global._config);
+
+  // Validate required keys
+  validateRequired(global._config, REQUIRED_KEYS);
+
+  // Sort keys in ascending order
+  sortObjectKeysInPlace(global._config);
+}
+
+// ---------- initialize once ----------
+
+if (!global._config.__initialized) {
+  loadConfig();
+  global._config.__initialized = true;
+}
+
+// ---------- export ----------
+
+module.exports = global._config;
