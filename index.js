@@ -1,20 +1,9 @@
 // index.js:
-
+//
 "use strict";
 
 const fs = require("fs");
 const path = require("path");
-
-// ---------- constants ----------
-
-// Centralized list of required config keys
-const REQUIRED_KEYS = [
-  "DB_HOST",
-  "DB_PORT",
-  "DB_USERNAME",
-  "DB_PASSWORD",
-  "SESSION_SECRET",
-];
 
 // Ensure global config object exists
 if (!global._config) {
@@ -75,14 +64,6 @@ function applyProcessEnvOverrides(config) {
   for (const key in config) {
     if (process.env[key] !== undefined) {
       config[key] = process.env[key];
-    }
-  }
-}
-
-function validateRequired(config, requiredKeys) {
-  for (const key of requiredKeys) {
-    if (config[key] === undefined || config[key] === null) {
-      throw new Error(`Missing required config value: ${key}`);
     }
   }
 }
@@ -150,10 +131,7 @@ function loadConfig() {
   // 4️⃣ Type coercion
   coerceTypes(global._config);
 
-  // 5️⃣ Validate required keys
-  validateRequired(global._config, REQUIRED_KEYS);
-
-  // 6️⃣ Sort keys (for consistency/debugging)
+  // 5️⃣ Sort keys (for consistency/debugging)
   sortObjectKeysInPlace(global._config);
 }
 
