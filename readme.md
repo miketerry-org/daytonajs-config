@@ -1,8 +1,8 @@
 # @daytona/config
 
-A simple, deterministic configuration loader for Node.js applications.
+A strict, deterministic configuration loader for Node.js applications.
 
-This module loads environment variables from `.env`-style files, merges them in a predictable order, applies type coercion, validates required keys, and exposes a globally cached configuration object.
+This module enforces a **single source of truth (`_common.env`)**, applies controlled overrides, validates configuration integrity, and exposes a globally cached config object.
 
 ---
 
@@ -16,34 +16,58 @@ npm install @daytona/config
 
 ## Overview
 
-This module:
+This module provides:
 
-- Loads configuration from files based on environment
-- Merges multiple sources in a predictable order
-- Supports overrides from `process.env`
-- Automatically converts types (string → number/boolean)
-- Validates required keys
-- Caches config globally (singleton)
-- Ensures consistent key ordering
+- Deterministic config loading order
+- `_common.env` as the **master schema**
+- Strict validation (no unknown keys allowed in overrides)
+- Environment-based overrides (`_development.env`, etc.)
+- Safe `process.env` overrides (only existing keys)
+- Automatic type coercion (string → number/boolean)
+- Required key validation
+- Global singleton config (cached)
+- Alphabetically sorted output
+
+---
+
+## Core Concept: Schema Enforcement
+
+`_common.env` is the **authoritative definition of all allowed config keys**.
+
+### Rules
+
+| Source             | Can define new keys? | Can override values? |
+| ------------------ | -------------------- | -------------------- |
+| `_common.env`      | Yes (master list)    | —                    |
+| `_development.env` | No                   | Yes                  |
+| `_production.env`  | No                   | Yes                  |
+| `process.env`      | No                   | Yes                  |
+
+If an environment-specific file introduces a key not found in `_common.env`, the app **throws immediately**.
 
 ---
 
 ## File Structure
 
-The loader expects the following files in your project root:
+Place these files in your project root:
 
 ```
 _common.env
 _development.env
 _staging.env
 _test.env
+_production.env
 ```
 
-### Load Order
+---
 
-1. `_common.env`
-2. `_${NODE_ENV}.env`
-3. `process.env` overrides
+## Load Order
+
+Configuration is built in this exact order:
+
+1. `_common.env` (base + schema)
+2. `_${NODE_ENV}.env` (validated overrides)
+3. `process.env` (final overrides, existing keys only)
 
 ---
 
@@ -56,38 +80,52 @@ console.log(config.DB_HOST);
 console.log(config.DB_PORT);
 ```
 
-The config is loaded automatically on first import.
+Config is automatically loaded on first import.
 
 ---
 
-## Example .env Files
+## Example
 
-### \_common.env
+### \_common.env (required schema)
 
 ```env
 DB_HOST=localhost
 DB_PORT=5432
-SESSION_SECRET=defaultsecret
+DB_USERNAME=default_user
+DB_PASSWORD=default_pass
+SESSION_SECRET=changeme
 ```
 
-### \_development.env
+### \_development.env (overrides only)
 
 ```env
 DB_USERNAME=devuser
 DB_PASSWORD=devpass
 ```
 
+### Invalid Example (will throw)
+
+```env
+NEW_FEATURE_FLAG=true
+```
+
+Error:
+
+```bash
+Error: Invalid config key "NEW_FEATURE_FLAG" found in _development.env. All keys must exist in _common.env
+```
+
 ---
 
 ## Environment Selection
 
-The environment is determined by:
+Set the environment using:
 
 ```bash
 NODE_ENV=development
 ```
 
-If not set, defaults to:
+Defaults to:
 
 ```
 development
@@ -95,15 +133,67 @@ development
 
 ---
 
-## Process Environment Overrides
+## process.env Overrides
 
-Any matching key in `process.env` will override file values:
+Environment variables override config **only if the key already exists**:
 
 ```bash
-export DB_HOST=production-db.example.com
+export DB_HOST=prod-db.example.com
 ```
 
-Only keys already defined in config files are overridden.
+Allowed:
+
+```
+DB_HOST → overridden
+```
+
+Ignored:
+
+```
+UNKNOWN_KEY → ignored
+```
+
+---
+
+## Secret Management (Recommended)
+
+Sensitive values (passwords, API keys, tokens, etc.) **should NOT be stored in `.env` files** in production.
+
+Instead, store secrets directly in the **operating system environment variables**:
+
+```bash
+export DB_PASSWORD=super-secret-password
+export SESSION_SECRET=very-secure-random-string
+```
+
+### Why this approach?
+
+- Keeps secrets out of source control
+- Works seamlessly with containerized and cloud environments
+- Avoids accidental leaks from committed `.env` files
+- Aligns with 12-factor app principles
+
+### Recommended pattern
+
+- `_common.env` → define all keys (non-sensitive defaults or placeholders)
+- `_development.env` → local overrides (safe for development only)
+- `process.env` → inject real secrets at runtime
+
+Example:
+
+```env
+# _common.env
+DB_PASSWORD=placeholder
+SESSION_SECRET=placeholder
+```
+
+```bash
+# production environment
+export DB_PASSWORD=real-production-password
+export SESSION_SECRET=real-production-secret
+```
+
+At runtime, `process.env` will safely override these values.
 
 ---
 
@@ -111,24 +201,24 @@ Only keys already defined in config files are overridden.
 
 Values are automatically converted:
 
-| Input   | Output  |
-| ------- | ------- |
-| "true"  | true    |
-| "false" | false   |
-| "3000"  | 3000    |
-| "hello" | "hello" |
+| Input   | Output |
+| ------- | ------ |
+| "true"  | true   |
+| "false" | false  |
+| "3000"  | 3000   |
+| "text"  | "text" |
 
 ---
 
 ## Required Keys
 
-The following keys must exist:
+The following keys must be present:
 
 ```js
 ["DB_HOST", "DB_PORT", "DB_USERNAME", "DB_PASSWORD", "SESSION_SECRET"];
 ```
 
-If any are missing, the app will throw an error on startup:
+Missing values will throw at startup:
 
 ```bash
 Error: Missing required config value: DB_HOST
@@ -146,21 +236,21 @@ global._config;
 
 This ensures:
 
-- Config is loaded only once
-- Shared across all modules
-- No repeated disk reads
+- Loaded only once
+- Shared across the entire app
+- No repeated file reads
 
 ---
 
 ## Key Sorting
 
-All config keys are sorted alphabetically before export.
+All keys are sorted alphabetically before export.
 
-This ensures:
+Benefits:
 
-- Predictable output
+- Predictable structure
 - Easier debugging
-- Stable logging and diffs
+- Stable logs and diffs
 
 ---
 
@@ -172,7 +262,7 @@ This ensures:
   DB_PASSWORD: "devpass",
   DB_PORT: 5432,
   DB_USERNAME: "devuser",
-  SESSION_SECRET: "defaultsecret"
+  SESSION_SECRET: "changeme"
 }
 ```
 
@@ -180,10 +270,10 @@ This ensures:
 
 ## Internal Behavior
 
-### Parsing
+### Parsing Rules
 
-- Ignores comments starting with `#`
 - Ignores empty lines
+- Ignores comments starting with `#`
 - Supports quoted values:
 
 ```env
@@ -196,18 +286,39 @@ KEY='value'
 ### Merge Strategy
 
 ```js
-finalConfig = {
-  ...commonConfig,
-  ...envConfig,
-  ...processEnvOverrides,
-};
+// Step 1: base
+config = { ...commonConfig };
+
+// Step 2: validated overrides
+config = { ...config, ...envConfig };
+
+// Step 3: process.env overrides (existing keys only)
+for (key in config) {
+  if (process.env[key] !== undefined) {
+    config[key] = process.env[key];
+  }
+}
 ```
+
+---
+
+### Validation Step
+
+Before merging:
+
+```js
+if (!(key in commonConfig)) {
+  throw new Error();
+}
+```
+
+This guarantees `_common.env` is always the full schema.
 
 ---
 
 ## Initialization
 
-Config is automatically initialized once:
+Config initializes automatically:
 
 ```js
 if (!global._config.__initialized) {
@@ -221,21 +332,26 @@ No manual setup required.
 
 ## Best Practices
 
-- Keep shared values in `_common.env`
-- Store secrets in environment-specific files
-- Use `process.env` for runtime overrides (e.g. CI/CD)
-- Never commit production secrets
+- Treat `_common.env` as your **schema + defaults**
+- Only override values in environment-specific files
+- Use `process.env` for runtime injection (Docker, CI/CD)
+- Never commit real production secrets
+- Keep `_common.env` complete and explicit
 
 ---
 
 ## Error Handling
 
-Missing required keys will throw immediately during startup.
+The module fails fast on:
 
-This ensures:
+- Missing required keys
+- Invalid keys in environment-specific files
 
-- Fail-fast behavior
-- No undefined config at runtime
+This prevents:
+
+- Silent misconfiguration
+- Runtime surprises
+- Debugging ambiguity
 
 ---
 
@@ -243,19 +359,19 @@ This ensures:
 
 Use this when you want:
 
-- A simple, zero-dependency config system
-- Deterministic environment loading
-- Strong guarantees around required values
-- Minimal runtime overhead
+- Strong guarantees around configuration correctness
+- A strict schema without extra dependencies
+- Predictable, layered config loading
+- A lightweight alternative to dotenv + validation libraries
 
 ---
 
 ## Limitations
 
-- Flat key structure (no nested config)
-- No schema validation (beyond required keys)
-- Only loads from project root
-- No dynamic reload
+- Flat key structure only (no nesting)
+- No advanced schema typing (beyond required keys + coercion)
+- No hot reload
+- Loads only from project root
 
 ---
 

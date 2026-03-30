@@ -1,4 +1,4 @@
-// ./lib/config.js:
+// index.js:
 
 "use strict";
 
@@ -24,7 +24,9 @@ if (!global._config) {
 // ---------- helpers ----------
 
 function parseEnvFile(filepath) {
-  if (!fs.existsSync(filepath)) return {};
+  if (!fs.existsSync(filepath)) {
+    return {};
+  }
 
   const result = {};
   const content = fs.readFileSync(filepath, "utf-8");
@@ -79,9 +81,20 @@ function applyProcessEnvOverrides(config) {
 
 function validateRequired(config, requiredKeys) {
   for (const key of requiredKeys) {
-    // Allow empty string, but not undefined/null
     if (config[key] === undefined || config[key] === null) {
       throw new Error(`Missing required config value: ${key}`);
+    }
+  }
+}
+
+// 🚨 Enforce that override files cannot introduce new keys
+function validateNoExtraKeys(baseConfig, overrideConfig, sourceName) {
+  for (const key in overrideConfig) {
+    if (!(key in baseConfig)) {
+      throw new Error(
+        `Invalid config key "${key}" found in ${sourceName}. ` +
+          `All keys must exist in _common.env`
+      );
     }
   }
 }
@@ -117,19 +130,30 @@ function loadConfig() {
   const commonConfig = parseEnvFile(commonPath);
   const envConfig = parseEnvFile(envPath);
 
-  // Merge: environment overrides common
-  Object.assign(global._config, commonConfig, envConfig);
+  // 🚨 Validate schema: env file cannot add new keys
+  validateNoExtraKeys(commonConfig, envConfig, envPath);
 
-  // Apply process.env overrides (only existing keys)
+  // Reset config (important if reused in tests or reloads)
+  for (const key in global._config) {
+    delete global._config[key];
+  }
+
+  // 1️⃣ Load base (source of truth)
+  Object.assign(global._config, commonConfig);
+
+  // 2️⃣ Apply environment overrides
+  Object.assign(global._config, envConfig);
+
+  // 3️⃣ Apply process.env overrides (only existing keys)
   applyProcessEnvOverrides(global._config);
 
-  // Type coercion
+  // 4️⃣ Type coercion
   coerceTypes(global._config);
 
-  // Validate required keys
+  // 5️⃣ Validate required keys
   validateRequired(global._config, REQUIRED_KEYS);
 
-  // Sort keys in ascending order
+  // 6️⃣ Sort keys (for consistency/debugging)
   sortObjectKeysInPlace(global._config);
 }
 
